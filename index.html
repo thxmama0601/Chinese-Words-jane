@@ -1,0 +1,285 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>森友會：注音爆發挑戰</title>
+    <style>
+        :root {
+            --bg-color: #EDF6E5;
+            --container-bg: #FFFBE8;
+            --text-color: #6B5B45;
+            --accent-green: #95D1A2;
+            --accent-yellow: #FBD675;
+            --accent-red: #FF8E8E;
+        }
+
+        body {
+            font-family: '微軟正黑體', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            color: var(--text-color);
+        }
+
+        /* UI 層 */
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            display: flex;
+            justify-content: space-around;
+            z-index: 10;
+        }
+
+        .info-pill {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 8px 20px;
+            border-radius: 25px;
+            box-shadow: 0 4px #D4B67A;
+            font-weight: bold;
+            border: 2px solid #E6D5B8;
+        }
+
+        #combo-display {
+            position: absolute;
+            top: 100px;
+            right: 20px;
+            font-size: 40px;
+            color: #FF8E8E;
+            font-weight: bold;
+            text-shadow: 2px 2px white;
+            opacity: 0;
+            transition: 0.2s;
+        }
+
+        canvas {
+            background: linear-gradient(to bottom, #EDF6E5 0%, #FFFBE8 100%);
+            display: block;
+        }
+
+        #button-panel {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(5px);
+            padding: 15px;
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 8px;
+            box-sizing: border-box;
+            border-top: 5px solid var(--accent-green);
+        }
+
+        .bpmf-btn {
+            padding: 12px 0;
+            font-size: 22px;
+            border: none;
+            background: var(--accent-yellow);
+            color: var(--text-color);
+            border-radius: 15px;
+            font-weight: bold;
+            box-shadow: 0 5px #D4B67A;
+            cursor: pointer;
+            transition: 0.1s;
+        }
+
+        .bpmf-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 2px #D4B67A;
+        }
+
+        #start-menu {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--container-bg);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .level-btn {
+            margin: 10px;
+            padding: 15px 50px;
+            font-size: 24px;
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 6px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body>
+
+<div id="start-menu">
+    <h1 style="font-size: 40px; margin-bottom: 30px;">🍃 注音爆發挑戰</h1>
+    <button class="level-btn" style="background: var(--accent-green);" onclick="initGame('easy')">簡單</button>
+    <button class="level-btn" style="background: var(--accent-yellow); color:#6B5B45;" onclick="initGame('medium')">中等</button>
+    <button class="level-btn" style="background: var(--accent-red);" onclick="initGame('hard')">困難</button>
+</div>
+
+<div id="ui-layer">
+    <div class="info-pill">分數: <span id="score">0</span></div>
+    <div class="info-pill">進度: <span id="progress">0</span>/20</div>
+</div>
+<div id="combo-display">0 Combo</div>
+
+<canvas id="gameCanvas"></canvas>
+<div id="button-panel"></div>
+
+<audio id="snd-ok" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_bb630cc098.mp3"></audio>
+<audio id="snd-err" src="https://cdn.pixabay.com/download/audio/2022/03/24/audio_90327f186e.mp3"></audio>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const wordBank = [
+        { char: "繽", bpmf: "ㄅㄧㄣ" }, { char: "巷", bpmf: "ㄒㄧㄤˋ" },
+        { char: "瓦", bpmf: "ㄨㄚˇ" }, { char: "橘", bpmf: "ㄐㄩˊ" },
+        { char: "曬", bpmf: "ㄕㄞˋ" }, { char: "蒸", bpmf: "ㄓㄥ" },
+        { char: "躁", bpmf: "ㄗㄠˋ" }, { char: "勃", bpmf: "ㄅㄛˊ" },
+        { char: "翠", bpmf: "ㄘㄨㄟˋ" }, { char: "瀑", bpmf: "ㄆㄨˋ" },
+        { char: "暑", bpmf: "ㄕㄨˇ" }, { char: "蘆", bpmf: "ㄌㄨˊ" },
+        { char: "葦", bpmf: "ㄨㄟˇ" }, { char: "染", bpmf: "ㄖㄢˇ" }
+    ];
+
+    let gameState = {
+        score: 0, progress: 0, balls: [], particles: [],
+        combo: 0, speed: 1.5, isGameOver: false
+    };
+
+    function initGame(diff) {
+        document.getElementById('start-menu').style.display = 'none';
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight - 200;
+        
+        if(diff === 'medium') gameState.speed = 3;
+        if(diff === 'hard') gameState.speed = 5;
+
+        createButtons();
+        spawnBall();
+        animate();
+    }
+
+    function createButtons() {
+        const panel = document.getElementById('button-panel');
+        const bSet = ["ㄅ", "ㄆ", "ㄇ", "ㄈ", "ㄉ", "ㄊ", "ㄋ", "ㄌ", "ㄍ", "ㄎ", "ㄏ", "ㄐ", "ㄑ", "ㄒ", "ㄓ", "ㄔ", "ㄕ", "ㄖ", "ㄗ", "ㄘ", "ㄙ", "ㄚ", "ㄛ", "ㄜ", "ㄝ", "ㄞ", "ㄟ", "ㄠ", "ㄡ", "ㄢ", "ㄣ", "ㄤ", "ㄥ", "ㄦ", "ㄧ", "ㄨ", "ㄩ"];
+        bSet.forEach(b => {
+            const btn = document.createElement('button');
+            btn.className = 'bpmf-btn';
+            btn.innerText = b;
+            btn.onclick = () => checkAnswer(b);
+            panel.appendChild(btn);
+        });
+    }
+
+    class Particle {
+        constructor(x, y, color) {
+            this.x = x; this.y = y;
+            this.size = Math.random() * 5 + 2;
+            this.speedX = Math.random() * 6 - 3;
+            this.speedY = Math.random() * 6 - 3;
+            this.color = color;
+            this.alpha = 1;
+        }
+        update() {
+            this.x += this.speedX; this.y += this.speedY;
+            this.alpha -= 0.02;
+        }
+        draw() {
+            ctx.globalAlpha = this.alpha;
+            ctx.fillStyle = this.color;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    function spawnBall() {
+        if (gameState.progress >= 20 || gameState.isGameOver) return;
+        const word = wordBank[Math.floor(Math.random() * wordBank.length)];
+        gameState.balls.push({
+            char: word.char, bpmf: word.bpmf,
+            x: Math.random() * (canvas.width - 100) + 50,
+            y: -50, radius: 40, color: '#FBD675'
+        });
+        gameState.progress++;
+        document.getElementById('progress').innerText = gameState.progress;
+        setTimeout(spawnBall, 2500 / (gameState.speed/1.5));
+    }
+
+    function animate() {
+        if (gameState.isGameOver) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 更新粒子
+        gameState.particles.forEach((p, i) => {
+            p.update(); p.draw();
+            if (p.alpha <= 0) gameState.particles.splice(i, 1);
+        });
+
+        // 更新球體
+        gameState.balls.forEach((ball, i) => {
+            ball.y += gameState.speed;
+            
+            // 繪製裝飾圓形
+            ctx.fillStyle = ball.color;
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI*2); ctx.fill();
+            ctx.strokeStyle = "#D4B67A"; ctx.lineWidth = 3; ctx.stroke();
+            
+            ctx.fillStyle = "#6B5B45"; ctx.font = "bold 35px 微軟正黑體";
+            ctx.textAlign = "center"; ctx.fillText(ball.char, ball.x, ball.y + 12);
+
+            if (ball.y > canvas.height) {
+                gameState.balls.splice(i, 1);
+                resetCombo();
+            }
+        });
+
+        requestAnimationFrame(animate);
+        if (gameState.progress >= 20 && gameState.balls.length === 0) {
+            gameState.isGameOver = true;
+            alert("遊戲結束！總分：" + gameState.score);
+            location.reload();
+        }
+    }
+
+    function checkAnswer(btnBpmf) {
+        const idx = gameState.balls.findIndex(b => b.bpmf.includes(btnBpmf));
+        if (idx !== -1) {
+            const b = gameState.balls[idx];
+            // 產生粒子
+            for(let i=0; i<15; i++) gameState.particles.push(new Particle(b.x, b.y, b.color));
+            
+            gameState.balls.splice(idx, 1);
+            gameState.combo++;
+            gameState.score += 10 + (gameState.combo * 2);
+            showCombo();
+            document.getElementById('snd-ok').play();
+        } else {
+            resetCombo();
+            document.getElementById('snd-err').play();
+        }
+        document.getElementById('score').innerText = gameState.score;
+    }
+
+    function showCombo() {
+        const el = document.getElementById('combo-display');
+        el.innerText = gameState.combo + " Combo!";
+        el.style.opacity = 1;
+        setTimeout(() => el.style.opacity = 0, 800);
+    }
+
+    function resetCombo() {
+        gameState.combo = 0;
+    }
+</script>
+</body>
+</html>
